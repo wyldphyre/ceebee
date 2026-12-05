@@ -5,6 +5,7 @@ import (
 	"log"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -203,7 +204,7 @@ func (m *menus) fillRecent() {
 	m.recent.Clear()
 	recent := m.reader.settings.Recent()
 	for _, path := range recent {
-		m.recent.Add(filepath.Base(path)).OnClick(func(*application.Context) {
+		m.recent.Add(menuLabel(filepath.Base(path))).OnClick(func(*application.Context) {
 			m.app.Event.Emit("open-file", path)
 		})
 	}
@@ -225,13 +226,30 @@ func (m *menus) fillResume() {
 	m.resume.Clear()
 	books := m.reader.UnfinishedBooks()
 	for _, b := range books {
-		m.resume.Add(resumeLabel(b)).OnClick(func(*application.Context) {
+		m.resume.Add(menuLabel(resumeLabel(b))).OnClick(func(*application.Context) {
 			m.app.Event.Emit("open-file", b.Path)
 		})
 	}
 	if len(books) == 0 {
 		m.resume.Add("No Unfinished Books").SetEnabled(false)
 	}
+}
+
+// menuLabel escapes text for a menu item's label, such as a file name.
+// Windows menus treat "&" as marking the next letter as the item's shortcut,
+// and GTK menus on Linux treat "_" the same way, so each shows doubled.
+func menuLabel(text string) string {
+	return menuLabelFor(runtime.GOOS, text)
+}
+
+func menuLabelFor(goos, text string) string {
+	switch goos {
+	case "windows":
+		return strings.ReplaceAll(text, "&", "&&")
+	case "linux":
+		return strings.ReplaceAll(text, "_", "__")
+	}
+	return text
 }
 
 // resumeLabel names an unfinished book and the page it was left at.
