@@ -50,6 +50,18 @@ var maxBookBytes int64 = 2 << 30
 // ErrTooLarge is returned when a book read into memory is over maxBookBytes.
 var ErrTooLarge = errors.New("book is too large to open: its pages add up to more than 2 GB")
 
+// maxPageBytes limits how big one page can be, and maxComicInfoBytes how big
+// ComicInfo.xml can be, when read from a book read as its pages are shown. A
+// crafted archive's entry can expand to many gigabytes. Variables so tests
+// can lower them.
+var (
+	maxPageBytes      int64 = 256 << 20
+	maxComicInfoBytes int64 = 1 << 20
+)
+
+// ErrPageTooLarge is returned for a page over maxPageBytes.
+var ErrPageTooLarge = errors.New("page is too large to show")
+
 var imageTypes = map[string]string{
 	".jpg":  "image/jpeg",
 	".jpeg": "image/jpeg",
@@ -178,7 +190,7 @@ func Open(filename string, opts Options) (*Book, error) {
 
 	var info *ComicInfo
 	if name := findComicInfo(names); name != "" {
-		if data, err := b.read(name); err == nil {
+		if data, err := b.read(name, maxComicInfoBytes); err == nil {
 			info, _ = ParseComicInfo(data)
 			b.Metadata, _ = ParseMetadata(data)
 		}
@@ -259,7 +271,9 @@ func (b *Book) pageSizes() []image.Point {
 		wg.Go(func() {
 			for {
 				i := next.Add(1) - 1
-				if i >= total {
+				// A book closed while being measured, such as by opening
+				// another, isn't wanted, so stop reading it.
+				if i >= total || b.cache != nil && b.cache.isClosed() {
 					return
 				}
 				sizes[i] = b.pageSize(b.pages[i])
@@ -522,13 +536,19 @@ func (b *Book) open(name string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
-func (b *Book) read(name string) ([]byte, error) {
+// read reads an entry, failing with ErrPageTooLarge if it is over limit bytes.
+func (b *Book) read(name string, limit int64) ([]byte, error) {
 	rc, err := b.open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
-	return io.ReadAll(rc)
+	// Read at most one byte past the limit, to tell if it's over.
+	data, err := io.ReadAll(io.LimitReader(rc, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		return nil, ErrPageTooLarge
+	}
+	return data, err
 }
 
 // PageCount returns the number of pages.
@@ -558,7 +578,7 @@ func (b *Book) Page(index int) ([]byte, string, error) {
 	if b.cache != nil {
 		data, err = b.readPage(index)
 	} else {
-		data, err = b.read(name)
+		data, err = b.read(name, maxPageBytes)
 	}
 	if err != nil {
 		return nil, "", err

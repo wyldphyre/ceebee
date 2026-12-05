@@ -299,9 +299,12 @@ func (s *ReaderService) Reopen(page int) (*BookInfo, error) {
 	if info == nil || err != nil {
 		return nil, err
 	}
+	// Another open, or closing the window, may have replaced the book since.
 	s.mu.RLock()
-	if i := s.book.PageIndex(name); i >= 0 {
-		info.StartPage = i
+	if s.book != nil && s.bookID == info.BookID {
+		if i := s.book.PageIndex(name); i >= 0 {
+			info.StartPage = i
+		}
 	}
 	s.mu.RUnlock()
 	return info, nil
@@ -462,10 +465,20 @@ func (s *ReaderService) StartupPath() string {
 	if path != "" {
 		return path
 	}
-	for _, arg := range os.Args[1:] {
-		if !strings.HasPrefix(arg, "-") {
-			return arg
+	return fileArg(os.Args, "")
+}
+
+// fileArg returns the first file named in a command line, after the program
+// name, made absolute against dir if one is given, or "".
+func fileArg(args []string, dir string) string {
+	for _, arg := range args[min(1, len(args)):] {
+		if strings.HasPrefix(arg, "-") {
+			continue
 		}
+		if dir != "" && !filepath.IsAbs(arg) {
+			arg = filepath.Join(dir, arg)
+		}
+		return arg
 	}
 	return ""
 }
@@ -499,13 +512,18 @@ func (s *ReaderService) pageMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// Reading can be slow, or stall on a network share, so it's done
+		// without the lock, which opening another book needs. A book closed
+		// meanwhile fails the read, and the frontend no longer wants it.
 		s.mu.RLock()
-		defer s.mu.RUnlock()
-		if s.book == nil || id != s.bookID {
+		b := s.book
+		current := b != nil && id == s.bookID
+		s.mu.RUnlock()
+		if !current {
 			http.NotFound(w, r)
 			return
 		}
-		data, ctype, err := s.book.Page(index)
+		data, ctype, err := b.Page(index)
 		if err != nil {
 			if os.IsNotExist(err) {
 				http.NotFound(w, r)

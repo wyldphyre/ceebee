@@ -344,3 +344,23 @@ func TestCloseBook(t *testing.T) {
 		t.Errorf("reopening = %+v, %v; want it at page 1", info, err)
 	}
 }
+
+func TestFileArg(t *testing.T) {
+	cases := []struct {
+		args []string
+		dir  string
+		want string
+	}{
+		{[]string{"/app/CeeBee"}, "", ""},
+		{[]string{"/app/CeeBee", "-psn_0_123", "/comics/a.cbz"}, "", "/comics/a.cbz"},
+		{[]string{"/app/CeeBee", "a.cbz"}, "", "a.cbz"},
+		{[]string{"/app/CeeBee", "a.cbz"}, "/comics", filepath.Join("/comics", "a.cbz")},
+		{[]string{"/app/CeeBee", "/x/b.cbr"}, "/comics", "/x/b.cbr"},
+		{nil, "/comics", ""},
+	}
+	for _, c := range cases {
+		if got := fileArg(c.args, c.dir); got != c.want {
+			t.Errorf("fileArg(%q, %q) = %q, want %q", c.args, c.dir, got, c.want)
+		}
+	}
+}

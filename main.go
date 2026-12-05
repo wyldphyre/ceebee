@@ -86,6 +86,7 @@ func main() {
 		Linux: application.LinuxOptions{
 			ApplicationID: appID,
 		},
+		SingleInstance: singleInstance(reader),
 	})
 	reader.app = app
 
@@ -134,6 +135,28 @@ func main() {
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// singleInstance keeps CeeBee to one process on Windows and Linux, where
+// opening a comic from the file manager starts the app again. The new process
+// passes the file to the running one and quits. Otherwise each would keep its
+// own settings, and the last to save would overwrite the other's reading
+// positions. macOS already opens files in the running app.
+func singleInstance(reader *ReaderService) *application.SingleInstanceOptions {
+	if runtime.GOOS == "darwin" {
+		return nil
+	}
+	return &application.SingleInstanceOptions{
+		UniqueID: appID,
+		OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+			if path := fileArg(data.Args, data.WorkingDir); path != "" {
+				reader.openFromOS(path)
+			} else if reader.window != nil {
+				reader.window.Show()
+				reader.window.Focus()
+			}
+		},
 	}
 }
 
