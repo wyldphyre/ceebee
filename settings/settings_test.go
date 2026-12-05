@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -234,5 +235,25 @@ func TestFindMoved(t *testing.T) {
 	}
 	if _, ok := s.Position("/old/Moved.cbz"); ok {
 		t.Error("old position should be gone")
+	}
+}
+
+// The file holds the user's reading history, so only they can read it, even
+// in a folder an earlier version made readable by others.
+func TestSavedPrivately(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows doesn't use Unix permissions")
+	}
+	dir := filepath.Join(t.TempDir(), "CeeBee")
+	os.Mkdir(dir, 0o755)
+	path := filepath.Join(dir, "settings.json")
+	os.WriteFile(path+".tmp", nil, 0o644)
+	if err := Load(path).SetView(View{}); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]os.FileMode{dir: 0o700, path: 0o600} {
+		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s mode = %v, %v; want %v", p, fi.Mode().Perm(), err, want)
+		}
 	}
 }

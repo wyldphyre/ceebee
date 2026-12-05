@@ -2,6 +2,7 @@ package book
 
 import (
 	"archive/zip"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,4 +113,48 @@ func TestReadAheadConcurrent(t *testing.T) {
 	b.Page(0)
 	b.Close()
 	cachedIndexes(t, b)
+}
+
+func TestPageTooLarge(t *testing.T) {
+	b, err := Open(writePagesZip(t, 3), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	defer func(old int64) { maxPageBytes = old }(maxPageBytes)
+	maxPageBytes = 3 // "page 1" is 6 bytes
+	if _, _, err := b.Page(1); !errors.Is(err, ErrPageTooLarge) {
+		t.Errorf("Page(1) = %v, want ErrPageTooLarge", err)
+	}
+}
+
+// A page that fails to read, as during a network drop, isn't cached, so
+// asking for it again once the file is back reads it.
+func TestFailedReadIsRetried(t *testing.T) {
+	data, err := os.ReadFile("testdata/fixture.cbr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "book.cbr")
+	os.WriteFile(path, data, 0o644)
+	b, err := Open(path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if b.rarFiles == nil {
+		t.Skip("fixture.cbr is solid, so its pages are in memory")
+	}
+
+	// RAR pages are read by opening the file again, so moving it away makes
+	// reading fail.
+	os.Rename(path, path+".away")
+	if _, _, err := b.Page(1); err == nil {
+		t.Fatal("Page(1) should fail while the file is away")
+	}
+	os.Rename(path+".away", path)
+	if data, _, err := b.Page(1); err != nil || string(data) != "ten" {
+		t.Errorf("Page(1) after the file is back = %q, %v; want \"ten\"", data, err)
+	}
+	cachedIndexes(t, b) // reading ahead finishes, rather than retrying forever
 }

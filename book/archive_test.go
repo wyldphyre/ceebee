@@ -239,6 +239,22 @@ func TestOpenReadsPagesLater(t *testing.T) {
 	}
 }
 
+// A ComicInfo.xml too big to be real is ignored, rather than read into memory.
+func TestComicInfoTooLarge(t *testing.T) {
+	cbz := filepath.Join(t.TempDir(), "Fixture Book.cbz")
+	writeZip(t, cbz)
+	defer func(old int64) { maxComicInfoBytes = old }(maxComicInfoBytes)
+	maxComicInfoBytes = 10
+	b, err := Open(cbz, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if b.Title != "Fixture Book" || b.Metadata != nil {
+		t.Errorf("Title = %q, Metadata = %v; want the file name and none", b.Title, b.Metadata)
+	}
+}
+
 func TestOpenTooLarge(t *testing.T) {
 	cbt := filepath.Join(t.TempDir(), "book.cbt")
 	writeTar(t, cbt)
