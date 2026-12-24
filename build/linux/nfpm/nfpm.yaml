@@ -6,7 +6,7 @@
 name: "CeeBee"
 arch: ${GOARCH}
 platform: "linux"
-version: "1.8.3"
+version: "1.8.4"
 section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
@@ -19,8 +19,10 @@ release: "1"
 contents:
   - src: "./bin/CeeBee"
     dst: "/usr/local/bin/CeeBee"
+
   - src: "./build/appicon.png"
     dst: "/usr/share/icons/hicolor/128x128/apps/CeeBee.png"
+
   - src: "./build/linux/CeeBee.desktop"
     dst: "/usr/share/applications/CeeBee.desktop"
 
